@@ -186,6 +186,7 @@ function GoogleSheetsPage() {
     [overview.data],
   )
   const selectedAccount = accounts.find((account) => account.id === wizard.accountId)
+  const needsReconnect = accounts.some((account) => !account.isActive)
   const selectedSpreadsheet = spreadsheets.find((file) => file.id === wizard.spreadsheetId)
   const selectedSheet = sheets.find((sheet) => sheet.sheetId === wizard.sheetId)
 
@@ -409,18 +410,36 @@ function GoogleSheetsPage() {
           </section>
         )}
 
-        {accounts.some((account) => !account.canWrite) && (
-          <section className="rounded-[14px] border border-amber-500/30 bg-amber-500/10 p-4">
+        {accounts.some((account) => !account.isActive || !account.canWrite) && (
+          <section
+            className={cn(
+              'rounded-[14px] border p-4',
+              needsReconnect
+                ? 'border-destructive/30 bg-destructive/10'
+                : 'border-amber-500/30 bg-amber-500/10',
+            )}
+          >
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
-                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+                <ShieldCheck
+                  className={cn(
+                    'mt-0.5 h-5 w-5 shrink-0',
+                    needsReconnect ? 'text-destructive' : 'text-amber-500',
+                  )}
+                />
                 <div>
-                  <h3 className="text-[13px] font-extrabold text-amber-500">
-                    فعّل المزامنة ثنائية الاتجاه
+                  <h3
+                    className={cn(
+                      'text-[13px] font-extrabold',
+                      needsReconnect ? 'text-destructive' : 'text-amber-500',
+                    )}
+                  >
+                    {needsReconnect ? 'انتهت صلاحية ربط Google' : 'فعّل المزامنة ثنائية الاتجاه'}
                   </h3>
                   <p className="mt-1 text-[11.5px] leading-5 text-muted-foreground">
-                    أعد ربط حساب Google مرة واحدة حتى يتمكن T‑Flow من إرسال الحالات والملاحظات إلى
-                    الشيت. روابط الملفات الحالية لن تُحذف.
+                    {needsReconnect
+                      ? 'توقفت المزامنة تلقائياً لحماية النظام من تكرار المحاولات الفاشلة. أعد ربط الحساب، وستعود روابط الملفات الحالية للعمل دون حذفها.'
+                      : 'أعد ربط حساب Google مرة واحدة حتى يتمكن T‑Flow من إرسال الحالات والملاحظات إلى الشيت. روابط الملفات الحالية لن تُحذف.'}
                   </p>
                 </div>
               </div>
@@ -430,7 +449,7 @@ function GoogleSheetsPage() {
                 ) : (
                   <GoogleMark />
                 )}
-                تحديث صلاحيات Google
+                {needsReconnect ? 'إعادة ربط Google' : 'تحديث صلاحيات Google'}
               </Button>
             </div>
           </section>
@@ -474,11 +493,19 @@ function GoogleSheetsPage() {
                       <p
                         className={cn(
                           'mt-0.5 text-[10.5px]',
-                          account.canWrite ? 'text-emerald-500' : 'text-amber-500',
+                          !account.isActive
+                            ? 'text-destructive'
+                            : account.canWrite
+                              ? 'text-emerald-500'
+                              : 'text-amber-500',
                         )}
                       >
                         <CheckCircle2 className="ml-1 inline h-3 w-3" />
-                        {account.canWrite ? 'قراءة وكتابة' : 'قراءة فقط — أعد الربط'}
+                        {!account.isActive
+                          ? 'منتهي الصلاحية — أعد الربط'
+                          : account.canWrite
+                            ? 'قراءة وكتابة'
+                            : 'قراءة فقط — أعد الربط'}
                       </p>
                     </div>
                   </div>

@@ -68,6 +68,15 @@ interface GoogleSheetIntegrationRow {
   created_at: string
 }
 
+class GoogleReconnectRequiredError extends Error {
+  readonly code = 'GOOGLE_RECONNECT_REQUIRED'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'GoogleReconnectRequiredError'
+  }
+}
+
 interface OAuthState {
   userId: string
   storeId: string
@@ -236,10 +245,45 @@ async function refreshAccessToken(account: GoogleAccountRow) {
   const result = (await response.json()) as {
     access_token?: string
     expires_in?: number
+    error?: string
     error_description?: string
   }
   if (!response.ok || !result.access_token) {
-    throw new Error(result.error_description || 'تعذر تجديد اتصال Google')
+    if (result.error === 'invalid_grant') {
+      const supabase = getSupabaseAdminClient()
+      await Promise.all([
+        supabase
+          .from('google_accounts')
+          .update({ is_active: false })
+          .eq('id', account.id)
+          .eq('store_id', account.store_id),
+        supabase
+          .from('store_integrations')
+          .update({ is_active: false })
+          .eq('store_id', account.store_id)
+          .eq('provider', GOOGLE_PROVIDER)
+          .contains('config', { googleAccountId: account.id }),
+        supabase.from('audit_log').insert({
+          actor_id: null,
+          store_id: account.store_id,
+          action: 'google_account_reconnect_required',
+          new_value: {
+            googleAccountId: account.id,
+            reason: 'invalid_grant',
+          },
+        }),
+      ])
+      throw new GoogleReconnectRequiredError(
+        'انتهت صلاحية ربط Google أو أُلغي. أعد ربط الحساب من صفحة Google Sheets. إذا كان تطبيق Google OAuth في وضع Testing فانشره إلى Production حتى لا ينتهي الربط بعد 7 أيام.',
+      )
+    }
+    if (result.error === 'invalid_client') {
+      throw new Error(
+        'إعدادات Google OAuth غير متطابقة. راجع GOOGLE_CLIENT_ID وGOOGLE_CLIENT_SECRET في Vercel.',
+      )
+    }
+    const diagnostic = [result.error, result.error_description].filter(Boolean).join(': ')
+    throw new Error(diagnostic || `تعذر تجديد اتصال Google (HTTP ${response.status})`)
   }
 
   const expiresAt = new Date(Date.now() + (result.expires_in || 3_600) * 1_000).toISOString()
@@ -435,6 +479,16 @@ export async function completeGoogleOAuth(code: string, stateValue: string) {
     : await supabase.from('google_accounts').insert(accountPayload).select('id').single()
   if (saveError) throw saveError
 
+  if (existing) {
+    const { error: connectionRestoreError } = await supabase
+      .from('store_integrations')
+      .update({ is_active: true, error_count: 0, last_synced_at: null })
+      .eq('store_id', state.storeId)
+      .eq('provider', GOOGLE_PROVIDER)
+      .contains('config', { googleAccountId: existing.id })
+    if (connectionRestoreError) throw connectionRestoreError
+  }
+
   await supabase.from('audit_log').insert({
     actor_id: state.userId,
     store_id: state.storeId,
@@ -615,7 +669,7 @@ export const setGoogleSheetConnectionActive = createServerFn({ method: 'POST' })
         await Promise.all([
           supabase
             .from('store_integrations')
-            .select('is_active')
+            .select('is_active,config')
             .eq('id', data.id)
             .eq('store_id', storeId)
             .eq('provider', GOOGLE_PROVIDER)
@@ -629,6 +683,10 @@ export const setGoogleSheetConnectionActive = createServerFn({ method: 'POST' })
         ])
       if (lookupError) throw lookupError
       if (countError) throw countError
+      if (connection) {
+        const config = connection.config as GoogleSheetConfig
+        await loadAccount(config.googleAccountId, storeId)
+      }
       if (connection && !connection.is_active) {
         await assertStoreResourceLimit(supabase, storeId, 'sheetConnections', count || 0)
       }
@@ -848,7 +906,7 @@ async function syncGoogleSheetConnectionInternal({
   const supabase = getSupabaseAdminClient()
   const { data: connection, error: connectionError } = await supabase
     .from('store_integrations')
-    .select('id,config,is_active,last_synced_at')
+    .select('id,config,is_active,last_synced_at,error_count')
     .eq('id', id)
     .eq('store_id', storeId)
     .eq('provider', GOOGLE_PROVIDER)
@@ -857,6 +915,7 @@ async function syncGoogleSheetConnectionInternal({
   if (!connection) throw new Error('ربط Google Sheet غير موجود')
   if (!connection.is_active) throw new Error('فعّل الربط قبل المزامنة')
   const previousSyncAt = connection.last_synced_at as string | null
+  const nextErrorCount = Math.max(0, Number(connection.error_count) || 0) + 1
   if (previousSyncAt && Date.now() - Date.parse(previousSyncAt) < 30_000) {
     return {
       scanned: 0,
@@ -908,13 +967,13 @@ async function syncGoogleSheetConnectionInternal({
     const restore = previousSyncAt
       ? supabase
           .from('store_integrations')
-          .update({ last_synced_at: previousSyncAt })
+          .update({ last_synced_at: previousSyncAt, error_count: nextErrorCount })
           .eq('id', connection.id)
           .eq('store_id', storeId)
           .eq('last_synced_at', syncStartedAtIso)
       : supabase
           .from('store_integrations')
-          .update({ last_synced_at: null })
+          .update({ last_synced_at: null, error_count: nextErrorCount })
           .eq('id', connection.id)
           .eq('store_id', storeId)
           .eq('last_synced_at', syncStartedAtIso)
@@ -941,13 +1000,13 @@ async function syncGoogleSheetConnectionInternal({
     const restore = previousSyncAt
       ? supabase
           .from('store_integrations')
-          .update({ last_synced_at: previousSyncAt })
+          .update({ last_synced_at: previousSyncAt, error_count: nextErrorCount })
           .eq('id', connection.id)
           .eq('store_id', storeId)
           .eq('last_synced_at', syncStartedAtIso)
       : supabase
           .from('store_integrations')
-          .update({ last_synced_at: null })
+          .update({ last_synced_at: null, error_count: nextErrorCount })
           .eq('id', connection.id)
           .eq('store_id', storeId)
           .eq('last_synced_at', syncStartedAtIso)
@@ -1167,7 +1226,7 @@ async function syncGoogleSheetConnectionInternal({
     const [{ error: integrationUpdateError }, { error: runUpdateError }] = await Promise.all([
       supabase
         .from('store_integrations')
-        .update({ last_synced_at: now })
+        .update({ last_synced_at: now, error_count: 0 })
         .eq('id', connection.id)
         .eq('store_id', storeId),
       supabase
@@ -1208,13 +1267,13 @@ async function syncGoogleSheetConnectionInternal({
       previousSyncAt
         ? supabase
             .from('store_integrations')
-            .update({ last_synced_at: previousSyncAt })
+            .update({ last_synced_at: previousSyncAt, error_count: nextErrorCount })
             .eq('id', connection.id)
             .eq('store_id', storeId)
             .eq('last_synced_at', syncStartedAtIso)
         : supabase
             .from('store_integrations')
-            .update({ last_synced_at: null })
+            .update({ last_synced_at: null, error_count: nextErrorCount })
             .eq('id', connection.id)
             .eq('store_id', storeId)
             .eq('last_synced_at', syncStartedAtIso),

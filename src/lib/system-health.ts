@@ -14,6 +14,7 @@ export interface SystemHealthInput {
   activeSheets: number
   lastSheetSyncAt: string | null
   failedSyncRuns24h: number
+  googleReconnectRequired: number
   pendingWritebacks: number
   failedWritebacks: number
   activeWebhooks: number
@@ -39,37 +40,48 @@ export function buildSystemHealth(input: SystemHealthInput, now = new Date()) {
       message: 'الاتصال بـ Supabase يعمل وعزل المتجر نشط.',
       metric: 'متصل',
     },
-    input.failedSyncRuns24h > 0
+    input.googleReconnectRequired > 0
       ? {
           id: 'google_sheets',
           label: 'مزامنة Google Sheets',
           status: 'critical',
-          message: `فشلت ${input.failedSyncRuns24h} عملية مزامنة خلال آخر 24 ساعة.`,
-          metric: `${input.failedSyncRuns24h} فشل`,
+          message:
+            input.googleReconnectRequired === 1
+              ? 'انتهت صلاحية حساب Google. أعد ربطه لاستئناف المزامنة التلقائية.'
+              : `توجد ${input.googleReconnectRequired} حسابات Google تحتاج إعادة ربط.`,
+          metric: 'إعادة الربط مطلوبة',
         }
-      : input.activeSheets === 0
+      : input.failedSyncRuns24h > 0
         ? {
             id: 'google_sheets',
             label: 'مزامنة Google Sheets',
-            status: 'warning',
-            message: 'لا يوجد ملف Google Sheet نشط لهذا المتجر.',
-            metric: 'غير مربوط',
+            status: 'critical',
+            message: `فشلت ${input.failedSyncRuns24h} عملية مزامنة خلال آخر 24 ساعة.`,
+            metric: `${input.failedSyncRuns24h} فشل`,
           }
-        : lastSyncHours === null || lastSyncHours >= 6
+        : input.activeSheets === 0
           ? {
               id: 'google_sheets',
               label: 'مزامنة Google Sheets',
               status: 'warning',
-              message: 'لم تُسجّل مزامنة ناجحة خلال آخر 6 ساعات.',
-              metric: `${input.activeSheets} رابط نشط`,
+              message: 'لا يوجد ملف Google Sheet نشط لهذا المتجر.',
+              metric: 'غير مربوط',
             }
-          : {
-              id: 'google_sheets',
-              label: 'مزامنة Google Sheets',
-              status: 'healthy',
-              message: 'المزامنة حديثة ولا توجد عمليات فاشلة.',
-              metric: `${input.activeSheets} رابط نشط`,
-            },
+          : lastSyncHours === null || lastSyncHours >= 6
+            ? {
+                id: 'google_sheets',
+                label: 'مزامنة Google Sheets',
+                status: 'warning',
+                message: 'لم تُسجّل مزامنة ناجحة خلال آخر 6 ساعات.',
+                metric: `${input.activeSheets} رابط نشط`,
+              }
+            : {
+                id: 'google_sheets',
+                label: 'مزامنة Google Sheets',
+                status: 'healthy',
+                message: 'المزامنة حديثة ولا توجد عمليات فاشلة.',
+                metric: `${input.activeSheets} رابط نشط`,
+              },
     input.rejectedWebhooks24h >= 5
       ? {
           id: 'storefront',

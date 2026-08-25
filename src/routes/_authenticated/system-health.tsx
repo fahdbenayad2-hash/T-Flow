@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   Activity,
   AlertTriangle,
@@ -37,6 +37,13 @@ const CHECK_ICONS = {
   delivery: Truck,
 }
 
+const CHECK_DESTINATIONS = {
+  google_sheets: '/google-sheets',
+  storefront: '/integrations',
+  writeback: '/google-sheets',
+  delivery: '/delivery',
+} as const
+
 const STATUS_STYLES: Record<HealthStatus, { label: string; className: string }> = {
   healthy: { label: 'سليم', className: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' },
   warning: { label: 'تنبيه', className: 'bg-amber-500/10 text-amber-500 border-amber-500/20' },
@@ -55,6 +62,7 @@ function formatTimestamp(value: string | null) {
 function HealthCard({ check }: { check: HealthCheck }) {
   const Icon = CHECK_ICONS[check.id]
   const style = STATUS_STYLES[check.status]
+  const destination = check.id === 'database' ? null : CHECK_DESTINATIONS[check.id]
   return (
     <article className="dc-card p-4">
       <div className="mb-4 flex items-start justify-between gap-3">
@@ -77,7 +85,17 @@ function HealthCard({ check }: { check: HealthCheck }) {
         {check.message}
       </p>
       <div className="mt-4 border-t border-border/70 pt-3 font-mono text-[10.5px] text-muted-foreground">
-        {check.metric}
+        <div className="flex items-center justify-between gap-2">
+          <span>{check.metric}</span>
+          {check.status !== 'healthy' && destination && (
+            <Link
+              to={destination}
+              className="font-sans text-[10.5px] font-extrabold text-primary hover:underline"
+            >
+              فتح الإصلاح
+            </Link>
+          )}
+        </div>
       </div>
     </article>
   )
@@ -270,8 +288,13 @@ function SystemHealthPage() {
                       </div>
                       <p className="mt-1 text-[11.5px] text-muted-foreground">{incident.message}</p>
                       {incident.details && (
-                        <p className="mt-1 truncate font-mono text-[9.5px] text-muted-foreground/70">
+                        <p className="mt-1 font-mono text-[9.5px] text-muted-foreground/70">
                           {incident.details}
+                        </p>
+                      )}
+                      {incident.action && (
+                        <p className="mt-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[10.5px] font-bold leading-5 text-primary">
+                          الحل المقترح: {incident.action}
                         </p>
                       )}
                     </div>
