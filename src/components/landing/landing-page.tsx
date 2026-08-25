@@ -77,7 +77,15 @@ function Footer() {
           </span>
           <span>— إدارة الطلبات بسرعة الفهد</span>
         </div>
-        <small style={{ fontFamily: "'JetBrains Mono', monospace" }}>© 2026 T-Flow</small>
+        <div className="flex flex-wrap items-center gap-4 text-xs text-white/55">
+          <Link to="/privacy" className="transition hover:text-white">
+            سياسة الخصوصية
+          </Link>
+          <Link to="/terms" className="transition hover:text-white">
+            شروط الاستخدام
+          </Link>
+          <small style={{ fontFamily: "'JetBrains Mono', monospace" }}>© 2026 T-Flow</small>
+        </div>
       </div>
     </footer>
   )
