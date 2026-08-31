@@ -8,7 +8,7 @@ export const DELIVERY_CARRIERS = [
   'ZR Express',
   'Maystro Delivery',
   'Guepex',
-  'Nord et Ouest Express',
+  'NOEST',
   'شركة أخرى',
 ] as const
 

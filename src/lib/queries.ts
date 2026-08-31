@@ -12,16 +12,23 @@ import { getCallLogs, recordCallLog } from '~/server/call-center'
 import type { CallLog } from '~/lib/types'
 import { getInventorySettings, updateInventorySetting } from '~/server/inventory'
 import {
+  askNoestShipmentAction,
   createDeliveryBatch,
+  downloadNoestShipmentLabel,
   getDeliveryShipments,
   resolveDeliveryExceptions,
   simulateDeliveryShipments,
+  syncNoestShipments,
 } from '~/server/delivery'
 import type { SimulationOutcome } from '~/lib/delivery-simulator'
 import {
+  deleteNoestConnection,
   deleteYalidineConnection,
   getDeliveryCarrierConnection,
+  getNoestDeliveryCarrierConnection,
+  saveNoestConnection,
   saveYalidineConnection,
+  testSavedNoestConnection,
   testSavedYalidineConnection,
 } from '~/server/delivery-carriers'
 import {
@@ -255,11 +262,46 @@ export function useResolveDeliveryExceptions() {
   })
 }
 
+export function useSyncNoestShipments() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (shipmentIds?: string[]) => syncNoestShipments({ data: { shipmentIds } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['delivery-shipments'] })
+      queryClient.invalidateQueries({ queryKey: ['system-health'] })
+    },
+  })
+}
+
+export function useDownloadNoestShipmentLabel() {
+  return useMutation({
+    mutationFn: (shipmentId: string) => downloadNoestShipmentLabel({ data: { shipmentId } }),
+  })
+}
+
+export function useAskNoestShipmentAction() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: { shipmentIds: string[]; action: 'new_attempt' | 'return' }) =>
+      askNoestShipmentAction({ data }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['delivery-shipments'] }),
+  })
+}
+
 export function useDeliveryCarrierConnection() {
   const tenantId = useTenantId()
   return useQuery({
     queryKey: ['delivery-carrier-connection', tenantId],
     queryFn: () => getDeliveryCarrierConnection(),
+    staleTime: 15_000,
+  })
+}
+
+export function useNoestDeliveryCarrierConnection() {
+  const tenantId = useTenantId()
+  return useQuery({
+    queryKey: ['delivery-carrier-connection', tenantId, 'noest'],
+    queryFn: () => getNoestDeliveryCarrierConnection(),
     staleTime: 15_000,
   })
 }
@@ -287,6 +329,21 @@ export function useTestYalidineConnection() {
 
 export function useDeleteYalidineConnection() {
   return useInvalidateCarrierMutation(() => deleteYalidineConnection())
+}
+
+export function useSaveNoestConnection() {
+  return useInvalidateCarrierMutation(
+    (data: { accountLabel?: string; userGuid: string; apiToken: string }) =>
+      saveNoestConnection({ data }),
+  )
+}
+
+export function useTestNoestConnection() {
+  return useInvalidateCarrierMutation(() => testSavedNoestConnection())
+}
+
+export function useDeleteNoestConnection() {
+  return useInvalidateCarrierMutation(() => deleteNoestConnection())
 }
 
 export function useDeleteOrder() {

@@ -41,13 +41,17 @@ import {
   type DeliveryShipmentAssignment,
 } from '~/lib/delivery-shipment'
 import { TEST_DELIVERY_CARRIER, type SimulationOutcome } from '~/lib/delivery-simulator'
+import { NOEST_CARRIER_LABEL } from '~/server/noest-client'
 import {
+  useAskNoestShipmentAction,
   useBulkUpdateOrders,
   useCreateDeliveryBatch,
   useDeliveryShipments,
+  useDownloadNoestShipmentLabel,
   useOrders,
   useResolveDeliveryExceptions,
   useSimulateDeliveryShipments,
+  useSyncNoestShipments,
 } from '~/lib/queries'
 import { STATUS } from '~/lib/sheet-mapping'
 import { cn, formatCurrency } from '~/lib/utils'
@@ -183,6 +187,9 @@ function DeliveryPage() {
   const createBatch = useCreateDeliveryBatch()
   const simulateShipments = useSimulateDeliveryShipments()
   const resolveExceptions = useResolveDeliveryExceptions()
+  const syncNoest = useSyncNoestShipments()
+  const downloadNoestLabel = useDownloadNoestShipmentLabel()
+  const askNoestAction = useAskNoestShipmentAction()
   const bulkUpdate = useBulkUpdateOrders()
   const [filter, setFilter] = useState<DeliveryFilter>('all')
   const [search, setSearch] = useState('')
@@ -253,6 +260,11 @@ function DeliveryPage() {
     .filter((shipment): shipment is DeliveryShipmentAssignment =>
       Boolean(shipment && shipment.status === 'exception'),
     )
+  const selectedNoestShipments = selectedItems
+    .map((item) => shipmentFor(item))
+    .filter((shipment): shipment is DeliveryShipmentAssignment =>
+      Boolean(shipment && shipment.carrier === NOEST_CARRIER_LABEL),
+    )
   const allVisibleSelected =
     selectableItems.length > 0 && selectableItems.every((item) => selectedRows.has(item.order._row))
 
@@ -322,12 +334,78 @@ function DeliveryPage() {
           sheetRow: order._row,
         })),
       })
-      toast.success(`تم إنشاء الدفعة ${result.reference} وربط ${result.count} شحنة`)
+      const rejected = result.failedCount || 0
+      const validationFailed = result.validationFailedCount || 0
+      if (rejected || validationFailed) {
+        const firstFailure = result.failures?.[0]
+        toast.error(
+          `حُفظت ${result.count} شحنة؛ رفضت NOEST ${rejected} وفشل تثبيت ${validationFailed}${firstFailure ? ` — ${firstFailure.reference}: ${firstFailure.message}` : ''}`,
+          { duration: 8_000 },
+        )
+      } else {
+        toast.success(`تم إنشاء الدفعة ${result.reference} وربط ${result.count} شحنة`)
+      }
       setAssignDialogOpen(false)
       setBatchNotes('')
       setSelectedRows(new Set())
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'تعذر إنشاء دفعة الشحن')
+    }
+  }
+
+  const handleNoestSync = async () => {
+    try {
+      const result = await syncNoest.mutateAsync(
+        selectedNoestShipments.length
+          ? selectedNoestShipments.map((shipment) => shipment.id)
+          : undefined,
+      )
+      toast.success(`فُحصت ${result.checked} شحنة NOEST وتحدّثت ${result.updated}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذرت مزامنة NOEST')
+    }
+  }
+
+  const handleNoestLabel = async () => {
+    if (selectedNoestShipments.length !== 1 || selectedItems.length !== 1) {
+      toast.error('حدد شحنة NOEST واحدة لتحميل ملصقها الرسمي')
+      return
+    }
+    try {
+      const result = await downloadNoestLabel.mutateAsync(selectedNoestShipments[0].id)
+      const bytes = Uint8Array.from(atob(result.base64), (character) => character.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = result.fileName
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1_000)
+      toast.success('تم تحميل ملصق NOEST الرسمي')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر تحميل الملصق')
+    }
+  }
+
+  const handleNoestAction = async (action: 'new_attempt' | 'return') => {
+    if (!selectedNoestShipments.length || selectedNoestShipments.length !== selectedItems.length) {
+      toast.error('حدد شحنات NOEST فقط')
+      return
+    }
+    const actionLabel = action === 'new_attempt' ? 'محاولة توصيل جديدة' : 'إرجاع الشحنة'
+    if (
+      !window.confirm(
+        `إرسال طلب «${actionLabel}» إلى NOEST لـ ${selectedNoestShipments.length} شحنة؟`,
+      )
+    )
+      return
+    try {
+      const result = await askNoestAction.mutateAsync({
+        shipmentIds: selectedNoestShipments.map((shipment) => shipment.id),
+        action,
+      })
+      toast.success(`تم إرسال الطلب لـ ${result.requested} شحنة`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر إرسال الطلب إلى NOEST')
     }
   }
 
@@ -554,6 +632,62 @@ function DeliveryPage() {
                   <Truck className="h-4 w-4" />
                   إسناد شركة التوصيل
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleNoestSync}
+                  disabled={syncNoest.isPending}
+                  className="h-9 rounded-xl border-emerald-500/30 text-emerald-500 hover:bg-emerald-500/10"
+                >
+                  {syncNoest.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-4 w-4" />
+                  )}
+                  مزامنة NOEST
+                </Button>
+                {selectedNoestShipments.length > 0 && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleNoestLabel}
+                      disabled={downloadNoestLabel.isPending || selectedItems.length !== 1}
+                      className="h-9 rounded-xl"
+                    >
+                      {downloadNoestLabel.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                      ملصق NOEST
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleNoestAction('new_attempt')}
+                      disabled={askNoestAction.isPending}
+                      className="h-9 rounded-xl border-amber-500/30 text-amber-500 hover:bg-amber-500/10"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      محاولة جديدة
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleNoestAction('return')}
+                      disabled={askNoestAction.isPending}
+                      className="h-9 rounded-xl border-red-500/30 text-red-500 hover:bg-red-500/10"
+                    >
+                      <AlertTriangle className="h-4 w-4" />
+                      طلب إرجاع
+                    </Button>
+                  </>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -860,7 +994,8 @@ function DeliveryPage() {
           <DialogHeader>
             <DialogTitle>إنشاء دفعة شحن</DialogTitle>
             <DialogDescription>
-              سيتم ربط {selectedItems.length} طلب بشركة التوصيل وإنشاء رقم تتبع داخلي لكل شحنة.
+              سيتم ربط {selectedItems.length} طلب بالشركة المختارة. عند اختيار NOEST ستُرسل الطلبات
+              وتُثبّت ويُحفظ رقم التتبع الرسمي تلقائياً.
             </DialogDescription>
           </DialogHeader>
 
@@ -906,6 +1041,14 @@ function DeliveryPage() {
               <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/10 p-3 text-[11.5px] text-cyan-600 dark:text-cyan-300">
                 هذا اتصال تجريبي داخلي. لا يرسل أي بيانات إلى شركة خارجية ويمكنك تغيير حالته من زر
                 محاكي التوصيل.
+              </div>
+            )}
+
+            {carrier === NOEST_CARRIER_LABEL && (
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-[11.5px] leading-5 text-emerald-700 dark:text-emerald-300">
+                سترسل T-Flow الطلبات فعلياً إلى NOEST، ثم تثبت المقبول منها وتحفظ أرقام التتبع
+                الحقيقية. التوصيل إلى المكتب يتطلب كتابة كود محطة NOEST في نوع التوصيل أو الملاحظة،
+                مثال: «مكتب NOEST 16A».
               </div>
             )}
 

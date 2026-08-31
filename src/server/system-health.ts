@@ -171,11 +171,9 @@ export const getSystemHealthOverview = createServerFn({ method: 'GET' }).handler
       .eq('status', 'exception'),
     supabase
       .from('delivery_carrier_connections')
-      .select('connection_status,last_error,last_tested_at')
+      .select('provider,connection_status,last_error,last_tested_at')
       .eq('store_id', storeId)
-      .eq('is_active', true)
-      .limit(1)
-      .maybeSingle(),
+      .eq('is_active', true),
     supabase
       .from('audit_log')
       .select('created_at,new_value')
@@ -231,7 +229,17 @@ export const getSystemHealthOverview = createServerFn({ method: 'GET' }).handler
   )
   const pendingWritebacks = writeQueue.filter((item) => item.status === 'pending')
   const failedWritebacks = writeQueue.filter((item) => item.status === 'failed')
-  const carrierStatus = carrierResult.data?.connection_status || 'not_configured'
+  const carrierConnections = carrierResult.data || []
+  const carrierError = carrierConnections.find(
+    (connection) => connection.connection_status === 'error',
+  )
+  const carrierStatus = carrierError
+    ? 'error'
+    : carrierConnections.some((connection) => connection.connection_status === 'connected')
+      ? 'connected'
+      : carrierConnections.length
+        ? 'untested'
+        : 'not_configured'
   const lastSheetSyncAt =
     activeSheets
       .map((integration) => integration.last_synced_at)
@@ -301,10 +309,10 @@ export const getSystemHealthOverview = createServerFn({ method: 'GET' }).handler
             id: 'carrier-error',
             source: 'شركة التوصيل',
             severity: 'critical' as const,
-            message: carrierResult.data?.last_error || 'فشل اتصال شركة التوصيل.',
-            details: '',
+            message: carrierError?.last_error || 'فشل اتصال شركة التوصيل.',
+            details: carrierError?.provider ? `المزود: ${carrierError.provider}` : '',
             action: 'راجع بيانات شركة التوصيل ثم أعد اختبار الاتصال.',
-            occurredAt: carrierResult.data?.last_tested_at || generatedAt,
+            occurredAt: carrierError?.last_tested_at || generatedAt,
           },
         ]
       : []),
