@@ -1,5 +1,6 @@
 import { getSupabaseAdminClient } from '~/utils/supabase-server'
 import { syncActiveGoogleSheetsInBackground } from './google-sheets'
+import { summarizeMaintenanceTask } from '~/lib/maintenance-result'
 
 const BACKUP_ACTION = 'system_backup_snapshot'
 const BACKUP_RETENTION_DAYS = 30
@@ -149,19 +150,7 @@ export async function runScheduledMaintenance() {
   return {
     startedAt,
     finishedAt: new Date().toISOString(),
-    sheets:
-      sheets.status === 'fulfilled'
-        ? { ok: true, ...sheets.value }
-        : {
-            ok: false,
-            error: sheets.reason instanceof Error ? sheets.reason.message : 'Sync failed',
-          },
-    backups:
-      backups.status === 'fulfilled'
-        ? { ok: true, ...backups.value }
-        : {
-            ok: false,
-            error: backups.reason instanceof Error ? backups.reason.message : 'Backup failed',
-          },
+    sheets: summarizeMaintenanceTask(sheets, 'Sync failed'),
+    backups: summarizeMaintenanceTask(backups, 'Backup failed'),
   }
 }

@@ -9,28 +9,32 @@ export function AppLoader() {
   const [ready, setReady] = useState(false)
 
   useLayoutEffect(() => {
-    if (sessionStorage.getItem(SESSION_KEY)) {
+    try {
+      if (
+        sessionStorage.getItem(SESSION_KEY) ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
+        setShow(false)
+        return
+      }
+      sessionStorage.setItem(SESSION_KEY, '1')
+    } catch {
+      // Browser privacy settings must not block access behind a decorative loader.
       setShow(false)
       return
     }
-    sessionStorage.setItem(SESSION_KEY, '1')
     setReady(true)
   }, [])
 
   useEffect(() => {
     if (!ready) return
 
-    const start = Date.now()
-    const reveal = () => {
-      const elapsed = Date.now() - start
-      window.setTimeout(() => setHiding(true), Math.max(0, MIN_DISPLAY_MS - elapsed))
-    }
-
-    if (document.readyState === 'complete') {
-      reveal()
-    } else {
-      window.addEventListener('load', reveal, { once: true })
-      return () => window.removeEventListener('load', reveal)
+    const hideTimer = window.setTimeout(() => setHiding(true), MIN_DISPLAY_MS)
+    // Do not depend on every external resource loading or on a CSS animation event.
+    const removeTimer = window.setTimeout(() => setShow(false), MIN_DISPLAY_MS + 1000)
+    return () => {
+      window.clearTimeout(hideTimer)
+      window.clearTimeout(removeTimer)
     }
   }, [ready])
 

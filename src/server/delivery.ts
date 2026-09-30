@@ -13,12 +13,15 @@ import { getSupabaseAdminClient } from '~/utils/supabase-server'
 import { requireUser } from './auth'
 import { resolveDefaultStoreId } from './order-repository'
 import { loadNoestCredentials } from './delivery-carriers'
+import { matchNoestCreatedOrders } from './noest-results'
 import {
   createNoestOrders,
+  countNoestValidationFailures,
   getNoestLabel,
   getNoestTrackingInfo,
   getNoestWilayas,
   mapNoestTrackingStatus,
+  orderedNoestActivities,
   NOEST_CARRIER_LABEL,
   NOEST_MAX_BATCH_SIZE,
   noestFailureMessage,
@@ -203,27 +206,6 @@ function prepareNoestOrder(
   }
 }
 
-function noestPassedEntries<T extends Record<string, unknown>>(
-  items: NoestPreparedOrder[],
-  passed: Record<string, T> = {},
-) {
-  const byReference = new Map(items.map((item) => [item.payload.reference, item]))
-  return Object.entries(passed).flatMap(([key, value]) => {
-    const reference = typeof value.reference === 'string' ? value.reference : ''
-    const numericIndex = Number(key)
-    const item =
-      byReference.get(reference) ||
-      (Number.isInteger(numericIndex) ? items[numericIndex] || items[numericIndex - 1] : undefined)
-    const tracking = typeof value.tracking === 'string' ? value.tracking : ''
-    return item && tracking ? [{ item, tracking }] : []
-  })
-}
-
-function latestNoestActivity(info: NoestTrackingInfo) {
-  const activity = info.activity || []
-  return activity[0] || {}
-}
-
 export const getDeliveryShipments = createServerFn({ method: 'GET' }).handler(async () => {
   const { storeId } = await requireDeliveryOperator()
   if (DEMO_MODE) return [] as DeliveryShipmentAssignment[]
@@ -327,26 +309,49 @@ export const createDeliveryBatch = createServerFn({ method: 'POST' })
       const prepared = orders.map((order) => prepareNoestOrder(order, wilayas, 'T-Flow'))
       noestShipments = []
       for (const chunk of chunksOf(prepared, NOEST_MAX_BATCH_SIZE)) {
-        const response = await createNoestOrders(
-          credentials,
-          chunk.map((item) => item.payload),
-        )
-        const passed = noestPassedEntries(
+        let response: Awaited<ReturnType<typeof createNoestOrders>>
+        try {
+          response = await createNoestOrders(
+            credentials,
+            chunk.map((item) => item.payload),
+          )
+        } catch (error) {
+          // Keep earlier accepted chunks instead of dropping their remote tracking numbers.
+          for (const item of chunk) {
+            noestFailures.push({
+              reference: item.payload.reference,
+              message: error instanceof Error ? error.message : 'تعذر إنشاء الشحنة',
+            })
+          }
+          continue
+        }
+        const passed = matchNoestCreatedOrders(
           chunk,
-          response.passed as Record<string, Record<string, unknown>>,
+          (item) => item.payload.reference,
+          response.passed,
         )
         noestShipments.push(
           ...passed.map(({ item, tracking }) => ({ order: item.order, tracking })),
         )
+        const accountedFor = new Set(passed.map(({ item }) => item.payload.reference))
         for (const [index, failure] of Object.entries(response.failed || {})) {
-          const item = chunk[Number(index)] || chunk[Number(index) - 1]
+          const item =
+            chunk.find((entry) => entry.payload.reference === index) ||
+            (/^(0|[1-9]\d*)$/.test(index) ? chunk[Number(index)] : undefined)
+          if (item) accountedFor.add(item.payload.reference)
           noestFailures.push({
             reference: item?.payload.reference || index,
             message: noestFailureMessage(failure),
           })
         }
-        if (!passed.length && response.success && !Object.keys(response.failed || {}).length) {
-          throw new Error('قبلت NOEST الطلب لكن لم تُرجع أرقام التتبع. لم تُحفظ الدفعة محلياً.')
+        for (const item of chunk) {
+          if (!accountedFor.has(item.payload.reference)) {
+            noestFailures.push({
+              reference: item.payload.reference,
+              message:
+                'لم ترجع NOEST رقم تتبع يمكن مطابقته بهذه الطلبية؛ تحقق من حساب الشركة قبل إعادة الإرسال',
+            })
+          }
         }
       }
       if (!noestShipments.length) {
@@ -358,11 +363,21 @@ export const createDeliveryBatch = createServerFn({ method: 'POST' })
       }
 
       for (const chunk of chunksOf(noestShipments, NOEST_MAX_BATCH_SIZE)) {
-        const validation = await validateNoestOrders(
-          credentials,
-          chunk.map((item) => item.tracking),
-        )
-        noestValidationFailures += Object.keys(validation.failed || {}).length
+        try {
+          const validation = await validateNoestOrders(
+            credentials,
+            chunk.map((item) => item.tracking),
+          )
+          noestValidationFailures += countNoestValidationFailures(
+            chunk.map((item) => item.tracking),
+            validation,
+          )
+        } catch {
+          // These shipments already exist remotely. Keep their tracking numbers
+          // locally even when validation times out/rejects, so retries cannot
+          // create a second shipment for the same order.
+          noestValidationFailures += chunk.length
+        }
       }
     }
 
@@ -470,7 +485,7 @@ export const syncNoestShipments = createServerFn({ method: 'POST' })
       const info = infoByTracking[row.tracking_number]
       if (!info) continue
       const status = mapNoestTrackingStatus(info)
-      if (status === row.status) continue
+      if (!status || status === row.status) continue
       const now = new Date().toISOString()
       const updates: Record<string, unknown> = { status }
       if (status === 'in_transit') updates.shipped_at = now
@@ -481,7 +496,7 @@ export const syncNoestShipments = createServerFn({ method: 'POST' })
         .eq('id', row.id)
         .eq('store_id', storeId)
       if (updateError) throw updateError
-      const activity = latestNoestActivity(info)
+      const activity = orderedNoestActivities(info)[0] || {}
       const eventKey = String(activity.event_key || activity.event || activity.key || status)
       const { error: eventError } = await supabase.from('delivery_shipment_events').insert({
         store_id: storeId,

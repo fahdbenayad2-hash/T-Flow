@@ -1,4 +1,5 @@
 import type { ShipmentStatus } from '~/lib/delivery-simulator'
+import { flattenCarrierErrors } from './carrier-errors'
 
 export const NOEST_BASE_URL = 'https://app.noest-dz.com'
 export const NOEST_CARRIER_LABEL = 'NOEST'
@@ -43,8 +44,8 @@ export interface NoestCreateResult {
 
 export interface NoestBulkResult<T = NoestCreateResult> {
   success?: boolean
-  passed?: Record<string, T>
-  failed?: Record<string, unknown>
+  passed?: Record<string, T> | T[]
+  failed?: Record<string, unknown> | unknown[]
   message?: string
 }
 
@@ -77,9 +78,13 @@ function readableApiMessage(body: unknown, status?: number) {
   if (typeof body === 'string' && body.trim()) return body.trim().slice(0, 500)
   if (body && typeof body === 'object') {
     const record = body as Record<string, unknown>
+    const errors = flattenCarrierErrors(record.errors)
+    if (errors) return errors
     for (const key of ['message', 'error', 'msg', 'detail']) {
       if (typeof record[key] === 'string' && record[key]) return String(record[key]).slice(0, 500)
     }
+    const fields = flattenCarrierErrors(record)
+    if (fields) return fields
     const first = Object.values(record).find((value) => typeof value === 'string')
     if (typeof first === 'string') return first.slice(0, 500)
   }
@@ -117,6 +122,12 @@ async function noestRequest<T>(
   const body = await parseResponse(response)
   if (!response.ok)
     throw new NoestApiError(readableApiMessage(body, response.status), response.status, body)
+  if (body && typeof body === 'object' && 'success' in body && body.success === false) {
+    // Bulk responses can legitimately contain both successes and failures.
+    if (!('passed' in body) && !('failed' in body)) {
+      throw new NoestApiError(readableApiMessage(body, response.status), response.status, body)
+    }
+  }
   return body as T
 }
 
@@ -164,7 +175,7 @@ export async function validateNoestOrders(
   if (!trackings.length || trackings.length > NOEST_MAX_BATCH_SIZE) {
     throw new Error(`تثبيت NOEST يجب أن يحتوي من 1 إلى ${NOEST_MAX_BATCH_SIZE} شحنة`)
   }
-  return noestRequest<NoestBulkResult>(
+  return noestRequest<NoestBulkResult<NoestCreateResult | boolean>>(
     credentials,
     '/api/public/valid/orders',
     { method: 'POST', body: JSON.stringify({ user_guid: credentials.userGuid, trackings }) },
@@ -225,7 +236,7 @@ function normalizedEventKey(activity: Record<string, unknown>) {
     .toLowerCase()
 }
 
-function orderedActivities(info: NoestTrackingInfo) {
+export function orderedNoestActivities(info: NoestTrackingInfo) {
   const activities = [...(info.activity || [])]
   const eventTime = (activity: Record<string, unknown>) => {
     for (const key of ['created_at', 'updated_at', 'event_date', 'date']) {
@@ -263,14 +274,27 @@ const IN_TRANSIT_EVENTS = new Set([
   'return_redispatched_to_livraison',
 ])
 
-export function mapNoestTrackingStatus(info: NoestTrackingInfo): ShipmentStatus {
-  for (const activity of orderedActivities(info)) {
+export function mapNoestTrackingStatus(info: NoestTrackingInfo): ShipmentStatus | null {
+  for (const activity of orderedNoestActivities(info)) {
     const key = normalizedEventKey(activity)
     if (DELIVERED_EVENTS.has(key)) return 'delivered'
     if (EXCEPTION_EVENTS.has(key)) return 'exception'
     if (IN_TRANSIT_EVENTS.has(key)) return 'in_transit'
+    if (key === 'upload' || key === 'customer_validation') return 'ready'
   }
-  return 'ready'
+  // Unknown carrier events must not reset a delivered/in-transit shipment.
+  return null
+}
+
+export function countNoestValidationFailures(
+  trackings: string[],
+  result: NoestBulkResult<NoestCreateResult | boolean>,
+) {
+  return trackings.filter((tracking) => {
+    if (result.failed && tracking in result.failed) return true
+    const value = result.passed && !Array.isArray(result.passed) ? result.passed[tracking] : null
+    return value !== true && !(value && typeof value === 'object' && value.success === true)
+  }).length
 }
 
 export function noestFailureMessage(value: unknown) {

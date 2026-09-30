@@ -186,7 +186,11 @@ The first user with a configured Supabase email is auto-assigned the `admin` rol
 
 ### Demo Mode
 
-When `APP_SUPABASE_URL` is set to `https://your-project-ref.supabase.co` (the placeholder), the app runs in demo mode: auth is bypassed, a mock admin user is returned, and all Supabase calls are skipped.
+In development only, when `APP_SUPABASE_URL` is missing or set to `https://your-project-ref.supabase.co`, the app runs in demo mode: a mock admin user is returned and Supabase calls are skipped. Production builds never enable demo authentication automatically. Missing production configuration must be corrected rather than bypassing authentication.
+
+For a local production preview, run `npm run build:local`, then `npm start`.
+The normal `npm run build` generates Vercel output. Both build modes support
+Windows without requiring administrator privileges for Nitro's generated link.
 
 ## Database Schema
 

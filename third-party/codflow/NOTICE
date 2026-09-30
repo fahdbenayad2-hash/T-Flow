@@ -1,0 +1,8 @@
+CodFlow
+Copyright 2026 Bilal Mansouri
+
+T-Flow adapts the delivery provider error-bag utility from CodFlow.
+Source: https://github.com/bighadj22/codflow
+Revision: 025bc9cb000a378d1002e385eb01b20164a0748d
+Modified file: src/server/carrier-errors.ts
+Modifications are described in the file header.

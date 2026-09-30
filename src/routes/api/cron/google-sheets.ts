@@ -16,9 +16,10 @@ export const Route = createFileRoute('/api/cron/google-sheets')({
 
         try {
           const result = await runScheduledMaintenance()
+          const ok = result.sheets.ok && result.backups.ok
           return Response.json(
-            { ok: true, ...result },
-            { headers: { 'Cache-Control': 'no-store' } },
+            { ok, ...result },
+            { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
           )
         } catch (error) {
           console.error('Scheduled maintenance failed:', error)

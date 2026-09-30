@@ -5,11 +5,7 @@ const PLACEHOLDER_PATTERNS = [
   'YOUR_SCRIPT_ID',
 ]
 
-const REQUIRED_SERVER_VARS = [
-  'APP_SUPABASE_URL',
-  'APP_SUPABASE_SERVICE_ROLE_KEY',
-  'APPS_SCRIPT_URL',
-] as const
+const REQUIRED_SERVER_VARS = ['APP_SUPABASE_URL', 'APP_SUPABASE_SERVICE_ROLE_KEY'] as const
 
 const RECOMMENDED_SERVER_VARS = ['APPS_SCRIPT_SECRET'] as const
 
@@ -23,7 +19,11 @@ export function validateEnv() {
   const errors: string[] = []
   const isProd = process.env.NODE_ENV === 'production'
 
-  for (const key of REQUIRED_SERVER_VARS) {
+  const usesAppsScript = process.env.ORDER_STORAGE_MODE !== 'supabase'
+  const requiredServerVars = usesAppsScript
+    ? [...REQUIRED_SERVER_VARS, 'APPS_SCRIPT_URL']
+    : REQUIRED_SERVER_VARS
+  for (const key of requiredServerVars) {
     const val = process.env[key]
     if (!val) {
       errors.push(`Missing required env var: ${key}`)
@@ -56,7 +56,7 @@ export function validateEnv() {
   }
 
   for (const key of RECOMMENDED_SERVER_VARS) {
-    if (!process.env[key]) {
+    if (usesAppsScript && !process.env[key]) {
       console.warn(`[T-Flow] Warning: ${key} is not set. Apps Script secret auth will be disabled.`)
     }
   }
@@ -66,6 +66,6 @@ let _validated = false
 
 export function ensureEnvChecked() {
   if (_validated) return
-  _validated = true
   validateEnv()
+  _validated = true
 }

@@ -11,7 +11,7 @@ export default defineConfig({
   },
   plugins: [
     tanstackStart(),
-    nitro({ config: { preset: 'vercel' } }),
+    nitro({ config: { preset: process.env.NITRO_PRESET || 'vercel' } }),
     react(),
     tailwindcss(),
     tsconfigPaths(),

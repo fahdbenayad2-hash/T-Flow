@@ -11,12 +11,22 @@ export function PageLoader() {
   const skipRef = useRef<HTMLButtonElement>(null)
   const dismissedRef = useRef(false)
 
+  const dismiss = useCallback(() => {
+    if (dismissedRef.current) return
+    dismissedRef.current = true
+    document.body.classList.remove('lp-loading')
+    setDismissed(true)
+  }, [])
+
   useEffect(() => {
     if (typeof window === 'undefined') return
-    if (sessionStorage.getItem(SESSION_KEY)) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-
-    sessionStorage.setItem(SESSION_KEY, '1')
+    try {
+      if (sessionStorage.getItem(SESSION_KEY)) return
+      sessionStorage.setItem(SESSION_KEY, '1')
+    } catch {
+      return
+    }
     setShow(true)
     document.body.classList.add('lp-loading')
 
@@ -106,24 +116,18 @@ export function PageLoader() {
       1.55,
     )
 
-    if (skip) {
-      setTimeout(() => skip.classList.add('show'), 900)
-    }
+    const skipTimer = skip ? setTimeout(() => skip.classList.add('show'), 900) : undefined
 
     const timer = setTimeout(dismiss, MIN_DISPLAY_MS)
+    const removeTimer = setTimeout(() => setShow(false), MIN_DISPLAY_MS + 1000)
 
     return () => {
       clearTimeout(timer)
+      clearTimeout(removeTimer)
+      clearTimeout(skipTimer)
       tl.kill()
     }
-  }, [show])
-
-  const dismiss = useCallback(() => {
-    if (dismissedRef.current) return
-    dismissedRef.current = true
-    document.body.classList.remove('lp-loading')
-    setDismissed(true)
-  }, [])
+  }, [show, dismiss])
 
   if (!show) return null
 

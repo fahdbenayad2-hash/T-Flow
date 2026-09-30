@@ -40,7 +40,9 @@ export function Pricing() {
                     : `${plan.limits.orders.toLocaleString('ar-DZ')} طلب / شهر`}
                 </span>
                 <span>
-                  {plan.limits.users === null ? 'مستخدمون غير محدودين' : `${plan.limits.users} مستخدم`}
+                  {plan.limits.users === null
+                    ? 'مستخدمون غير محدودين'
+                    : `${plan.limits.users} مستخدم`}
                 </span>
               </div>
 

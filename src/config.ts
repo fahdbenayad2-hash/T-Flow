@@ -6,11 +6,11 @@ const isPlaceholder = (url: string | undefined) =>
  * Server-side: checks APP_SUPABASE_URL (never reaches the client bundle).
  * Client-side: checks VITE_SUPABASE_URL (bundled into client JS — only safe values here).
  */
-export const DEMO_MODE_SERVER = isPlaceholder(process.env.APP_SUPABASE_URL)
+export const DEMO_MODE_SERVER =
+  process.env.NODE_ENV !== 'production' && isPlaceholder(process.env.APP_SUPABASE_URL)
 
-export const DEMO_MODE_CLIENT = isPlaceholder(
-  import.meta.env.VITE_SUPABASE_URL as string | undefined,
-)
+export const DEMO_MODE_CLIENT =
+  import.meta.env.DEV && isPlaceholder(import.meta.env.VITE_SUPABASE_URL as string | undefined)
 
 /** Cache TTL in seconds for order queries (server-side) */
 export const ORDER_CACHE_TTL_S = 45

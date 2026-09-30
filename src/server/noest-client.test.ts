@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   createNoestOrders,
+  countNoestValidationFailures,
   mapNoestTrackingStatus,
   NoestApiError,
   testNoestCredentials,
+  requestNoestShipmentAction,
+  validateNoestOrders,
 } from './noest-client'
 
 const credentials = { userGuid: 'user-guid', apiToken: 'secret-token' }
@@ -84,5 +87,81 @@ describe('NOEST client', () => {
     await expect(
       testNoestCredentials({ ...credentials, baseUrl: 'https://example.com' }),
     ).rejects.toThrow('غير مسموح')
+  })
+
+  it('detects business rejection even when HTTP succeeds', async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ success: false, errors: { tracking: ['Shipment cannot be returned'] } }),
+          { headers: { 'Content-Type': 'application/json' } },
+        ),
+    )
+    await expect(requestNoestShipmentAction(credentials, 'N-1', 'return', fetcher)).rejects.toThrow(
+      'tracking: Shipment cannot be returned',
+    )
+  })
+
+  it('keeps partial bulk results available to the caller', async () => {
+    const body = {
+      success: false,
+      passed: { 'N-1': true },
+      failed: { 'N-2': { tracking: ['Already validated'] } },
+    }
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify(body), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    await expect(validateNoestOrders(credentials, ['N-1', 'N-2'], fetcher)).resolves.toEqual(body)
+  })
+
+  it('counts explicit failures and missing validation acknowledgements', () => {
+    expect(
+      countNoestValidationFailures(['N-1', 'N-2', 'N-3'], {
+        passed: { 'N-1': true },
+        failed: { 'N-2': 'Rejected' },
+      }),
+    ).toBe(2)
+    expect(countNoestValidationFailures(['N-1'], { passed: [] })).toBe(1)
+    expect(
+      countNoestValidationFailures(['N-1'], {
+        passed: { 'N-1': { success: true } },
+      }),
+    ).toBe(0)
+    expect(
+      countNoestValidationFailures(['N-1'], {
+        passed: { 'N-1': { success: false } },
+      }),
+    ).toBe(1)
+  })
+
+  it('preserves existing shipment state when all events are unknown', () => {
+    expect(mapNoestTrackingStatus({ activity: [{ event_key: 'new_carrier_event' }] })).toBeNull()
+    expect(mapNoestTrackingStatus({})).toBeNull()
+  })
+
+  it('uses carrier chronology rather than array order', () => {
+    expect(
+      mapNoestTrackingStatus({
+        activity: [
+          { event_key: 'upload', date: '2026-09-01T10:00:00Z' },
+          { event_key: 'livre', date: '2026-09-03T10:00:00Z' },
+          { event_key: 'validation_reception', date: '2026-09-02T10:00:00Z' },
+        ],
+      }),
+    ).toBe('delivered')
+  })
+
+  it('allows an explicit new ready state to supersede older history', () => {
+    expect(
+      mapNoestTrackingStatus({
+        activity: [
+          { event_key: 'upload', date: '2026-09-03T10:00:00Z' },
+          { event_key: 'livre', date: '2026-09-01T10:00:00Z' },
+        ],
+      }),
+    ).toBe('ready')
   })
 })
