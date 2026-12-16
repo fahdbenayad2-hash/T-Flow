@@ -22,7 +22,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '~/components/ui/select'
-import { Download, X, AlertCircle, ArrowUpDown, Filter, Loader2, Trash2 } from 'lucide-react'
+import {
+  Download,
+  X,
+  AlertCircle,
+  ArrowUpDown,
+  Filter,
+  Loader2,
+  Search,
+  Trash2,
+} from 'lucide-react'
 import { formatCurrency, formatDate } from '~/lib/utils'
 import { ALL_STATUSES, toExportRow } from '~/lib/sheet-mapping'
 import { StaggerContainer, FadeIn } from '~/components/page-transition'
@@ -283,14 +292,17 @@ function OrdersPage() {
       <FadeIn>
         <div className="flex flex-col md:flex-row md:items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[220px]">
-            <span className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">
-              ⌕
-            </span>
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
+              type="search"
+              aria-label="بحث في الطلبات"
               placeholder="بحث بالاسم أو رقم الهاتف…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="start-9 h-10 rounded-[11px] border-border"
+              className="ps-9 h-10 rounded-[11px] border-border"
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -463,137 +475,145 @@ function OrdersPage() {
       ) : (
         <FadeIn delay={0.15}>
           <div className="dc-card overflow-hidden">
-            {/* Sticky header row */}
-            <div
-              className="flex items-center text-[11.5px] font-bold text-muted-foreground sticky top-0 z-10"
-              style={{
-                background: 'var(--color-table-header)',
-                borderBottom: '1px solid var(--color-table-border)',
-              }}
-            >
-              {canBulkEdit && (
-                <div className="px-3.5 py-3 w-10 shrink-0">
-                  <Checkbox
-                    checked={
-                      selectedRows.size === filteredOrders.length && filteredOrders.length > 0
-                    }
-                    onCheckedChange={toggleAll}
-                  />
-                </div>
-              )}
-              <div className="px-2 py-3 w-[108px] shrink-0">رقم الطلب</div>
-              <div
-                className="px-2 py-3 flex-1 min-w-[130px] cursor-pointer hover:text-foreground transition-colors"
-                onClick={() => {
-                  changeSort('customer')
-                }}
-              >
-                <span className="flex items-center gap-1">
-                  الزبون
-                  <ArrowUpDown className="h-3 w-3" />
-                </span>
-              </div>
-              <div className="px-2 py-3 w-[120px] shrink-0">الهاتف</div>
-              <div className="px-2 py-3 w-24 shrink-0">الولاية</div>
-              <div className="px-2 py-3 w-[150px] shrink-0">المنتج</div>
-              <div className="px-2 py-3 w-[104px] shrink-0">السعر</div>
-              <div
-                className="px-2 py-3 w-[118px] shrink-0 cursor-pointer hover:text-foreground transition-colors"
-                onClick={() => {
-                  changeSort('status')
-                }}
-              >
-                <span className="flex items-center gap-1">
-                  الحالة
-                  <ArrowUpDown className="h-3 w-3" />
-                </span>
-              </div>
-              <div
-                className="px-2 py-3 w-20 shrink-0 cursor-pointer hover:text-foreground transition-colors"
-                onClick={() => {
-                  changeSort('date')
-                }}
-              >
-                <span className="flex items-center gap-1">
-                  التاريخ
-                  <ArrowUpDown className="h-3 w-3" />
-                </span>
-              </div>
-            </div>
-
-            {/* Virtualized body */}
-            <div ref={parentRef} className="overflow-auto max-h-[calc(100vh-22rem)]">
-              <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-                {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const order = filteredOrders[virtualRow.index]
-                  const isDup = duplicates.has(order._row)
-                  const orderSelectionKey = selectionKey(order)
-                  return (
-                    <div
-                      key={orderSelectionKey}
-                      data-index={virtualRow.index}
-                      ref={virtualizer.measureElement}
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        width: '100%',
-                        transform: `translateY(${virtualRow.start}px)`,
-                        borderBottomColor: 'var(--color-divider)',
-                      }}
-                      className={`flex items-center text-[13px] cursor-pointer transition-colors border-b last:border-b-0 ${
-                        isDup ? 'bg-[var(--status-processing)]/5' : ''
-                      }`}
-                    >
-                      {canBulkEdit && (
-                        <div className="px-3.5 py-2.5 w-10 shrink-0 flex items-center">
-                          <Checkbox
-                            checked={selectedRows.has(orderSelectionKey)}
-                            onCheckedChange={() => toggleRow(orderSelectionKey)}
-                          />
-                        </div>
-                      )}
-                      <div className="px-2 py-2.5 w-[108px] shrink-0">
-                        <Link
-                          to="/orders/$row"
-                          params={{
-                            row:
-                              order._row >= 2
-                                ? String(order._row)
-                                : order._sourceOrderId || order.order_id,
-                          }}
-                          className="text-[#c41a1f] hover:underline font-semibold text-[11.5px] font-mono"
-                        >
-                          {order.order_id}
-                        </Link>
-                      </div>
-                      <div className="px-2 py-2.5 flex-1 min-w-[130px] font-bold truncate">
-                        {order.customerName}
-                      </div>
-                      <div
-                        className="px-2 py-2.5 w-[120px] shrink-0 font-mono text-[11.5px] text-muted-foreground"
-                        dir="ltr"
-                      >
-                        {order.phone}
-                      </div>
-                      <div className="px-2 py-2.5 w-24 shrink-0 text-muted-foreground">
-                        {order.wilaya}
-                      </div>
-                      <div className="px-2 py-2.5 w-[150px] shrink-0 text-muted-foreground truncate">
-                        {order.product}
-                      </div>
-                      <div className="px-2 py-2.5 w-[104px] shrink-0 font-mono text-[12px] font-semibold">
-                        {order.price ? formatCurrency(Number(order.price)) : '-'}
-                      </div>
-                      <div className="px-2 py-2.5 w-[118px] shrink-0">
-                        <StatusBadge status={order.status} />
-                      </div>
-                      <div className="px-2 py-2.5 w-20 shrink-0 font-mono text-[11px] text-muted-foreground">
-                        {formatDate(order.date)}
-                      </div>
+            {/* Header and rows share one horizontal scroller so columns stay aligned on phones */}
+            <div className="overflow-x-auto">
+              <div className="min-w-[940px]">
+                {/* Sticky header row */}
+                <div
+                  className="flex items-center text-[11.5px] font-bold text-muted-foreground sticky top-0 z-10"
+                  style={{
+                    background: 'var(--color-table-header)',
+                    borderBottom: '1px solid var(--color-table-border)',
+                  }}
+                >
+                  {canBulkEdit && (
+                    <div className="px-3.5 py-3 w-10 shrink-0">
+                      <Checkbox
+                        checked={
+                          selectedRows.size === filteredOrders.length && filteredOrders.length > 0
+                        }
+                        onCheckedChange={toggleAll}
+                      />
                     </div>
-                  )
-                })}
+                  )}
+                  <div className="px-2 py-3 w-[108px] shrink-0">رقم الطلب</div>
+                  <div
+                    className="px-2 py-3 flex-1 min-w-[130px] cursor-pointer hover:text-foreground transition-colors"
+                    onClick={() => {
+                      changeSort('customer')
+                    }}
+                  >
+                    <span className="flex items-center gap-1">
+                      الزبون
+                      <ArrowUpDown className="h-3 w-3" />
+                    </span>
+                  </div>
+                  <div className="px-2 py-3 w-[120px] shrink-0">الهاتف</div>
+                  <div className="px-2 py-3 w-24 shrink-0">الولاية</div>
+                  <div className="px-2 py-3 w-[150px] shrink-0">المنتج</div>
+                  <div className="px-2 py-3 w-[104px] shrink-0">السعر</div>
+                  <div
+                    className="px-2 py-3 w-[118px] shrink-0 cursor-pointer hover:text-foreground transition-colors"
+                    onClick={() => {
+                      changeSort('status')
+                    }}
+                  >
+                    <span className="flex items-center gap-1">
+                      الحالة
+                      <ArrowUpDown className="h-3 w-3" />
+                    </span>
+                  </div>
+                  <div
+                    className="px-2 py-3 w-20 shrink-0 cursor-pointer hover:text-foreground transition-colors"
+                    onClick={() => {
+                      changeSort('date')
+                    }}
+                  >
+                    <span className="flex items-center gap-1">
+                      التاريخ
+                      <ArrowUpDown className="h-3 w-3" />
+                    </span>
+                  </div>
+                </div>
+
+                {/* Virtualized body */}
+                <div
+                  ref={parentRef}
+                  className="overflow-y-auto overflow-x-hidden max-h-[calc(100vh-22rem)] min-h-[320px]"
+                >
+                  <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+                    {virtualizer.getVirtualItems().map((virtualRow) => {
+                      const order = filteredOrders[virtualRow.index]
+                      const isDup = duplicates.has(order._row)
+                      const orderSelectionKey = selectionKey(order)
+                      return (
+                        <div
+                          key={orderSelectionKey}
+                          data-index={virtualRow.index}
+                          ref={virtualizer.measureElement}
+                          style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 0,
+                            width: '100%',
+                            transform: `translateY(${virtualRow.start}px)`,
+                            borderBottomColor: 'var(--color-divider)',
+                          }}
+                          className={`flex items-center text-[13px] transition-colors border-b last:border-b-0 hover:bg-muted/50 ${
+                            isDup ? 'bg-[var(--status-processing)]/5' : ''
+                          }`}
+                        >
+                          {canBulkEdit && (
+                            <div className="px-3.5 py-2.5 w-10 shrink-0 flex items-center">
+                              <Checkbox
+                                checked={selectedRows.has(orderSelectionKey)}
+                                onCheckedChange={() => toggleRow(orderSelectionKey)}
+                              />
+                            </div>
+                          )}
+                          <div className="px-2 py-2.5 w-[108px] shrink-0">
+                            <Link
+                              to="/orders/$row"
+                              params={{
+                                row:
+                                  order._row >= 2
+                                    ? String(order._row)
+                                    : order._sourceOrderId || order.order_id,
+                              }}
+                              className="text-[#c41a1f] hover:underline font-semibold text-[11.5px] font-mono"
+                            >
+                              {order.order_id}
+                            </Link>
+                          </div>
+                          <div className="px-2 py-2.5 flex-1 min-w-[130px] font-bold truncate">
+                            {order.customerName}
+                          </div>
+                          <div
+                            className="px-2 py-2.5 w-[120px] shrink-0 font-mono text-[11.5px] text-muted-foreground"
+                            dir="ltr"
+                          >
+                            {order.phone}
+                          </div>
+                          <div className="px-2 py-2.5 w-24 shrink-0 text-muted-foreground">
+                            {order.wilaya}
+                          </div>
+                          <div className="px-2 py-2.5 w-[150px] shrink-0 text-muted-foreground truncate">
+                            {order.product}
+                          </div>
+                          <div className="px-2 py-2.5 w-[104px] shrink-0 font-mono text-[12px] font-semibold">
+                            {order.price ? formatCurrency(Number(order.price)) : '-'}
+                          </div>
+                          <div className="px-2 py-2.5 w-[118px] shrink-0">
+                            <StatusBadge status={order.status} />
+                          </div>
+                          <div className="px-2 py-2.5 w-20 shrink-0 font-mono text-[11px] text-muted-foreground">
+                            {formatDate(order.date)}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
           </div>

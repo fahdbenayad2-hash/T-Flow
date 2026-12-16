@@ -1,4 +1,5 @@
-import { APPS_SCRIPT_SECRET } from '~/config'
+import { APPS_SCRIPT_SECRET, DEMO_MODE_SERVER } from '~/config'
+import { buildDemoOrders } from '~/lib/demo-orders'
 import { mapRawRowToOrder } from '~/lib/sheet-mapping'
 import type { Order } from '~/lib/types'
 import { generateOrderId } from '~/lib/utils'
@@ -20,6 +21,9 @@ export function scriptHeaders(): Record<string, string> {
 }
 
 export async function fetchSheetOrders(): Promise<Order[]> {
+  // Local demo: no store is connected, so serve fictional sample orders.
+  if (DEMO_MODE_SERVER && !process.env.APPS_SCRIPT_URL) return buildDemoOrders()
+
   const response = await fetch(appsScriptUrl(), {
     method: 'GET',
     headers: scriptHeaders(),

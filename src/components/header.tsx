@@ -35,9 +35,26 @@ export function Header({ title }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
-  const { theme, setTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
   const { roles, isAdmin } = useRole()
   const queryClient = useQueryClient()
+  // The theme is only known in the browser; render the default (dark) icon on
+  // the server and the first client pass so hydration matches.
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  const isDark = !mounted || resolvedTheme !== 'light'
+
+  const [online, setOnline] = useState(true)
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    update()
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
 
   useEffect(() => {
     setMobileMenuOpen(false)
@@ -132,16 +149,24 @@ export function Header({ title }: HeaderProps) {
           </span>
         </div>
 
-        {/* Live indicator */}
+        {/* Connection indicator: reflects the browser's real network state */}
         <div
-          className="hidden md:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-[12px] font-semibold"
-          style={{ background: 'rgba(34,197,94,0.1)', color: '#16a34a' }}
+          className={cn(
+            'hidden md:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-[12px] font-semibold',
+            online ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-600',
+          )}
+          role="status"
+          title={online ? 'متصل بالإنترنت' : 'لا يوجد اتصال — ستظهر التحديثات عند عودة الاتصال'}
         >
           <span
-            className="h-[7px] w-[7px] rounded-full"
-            style={{ background: '#22c55e', boxShadow: '0 0 0 3px rgba(34,197,94,0.18)' }}
+            className={cn(
+              'h-[7px] w-[7px] rounded-full',
+              online
+                ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(34,197,94,0.18)]'
+                : 'bg-amber-500 shadow-[0_0_0_3px_rgba(245,158,11,0.18)]',
+            )}
           />
-          مباشر
+          {online ? 'متصل' : 'غير متصل'}
         </div>
 
         <NotificationBell />
@@ -156,7 +181,7 @@ export function Header({ title }: HeaderProps) {
 
       <div
         className={cn(
-          'fixed top-0 right-0 z-[60] h-full w-72 bg-surface-1 border-r border-border shadow-2xl transform transition-transform duration-300 ease-out md:hidden',
+          'fixed top-0 right-0 z-[60] h-full w-72 bg-surface-1 border-l border-border shadow-2xl transform transition-transform duration-300 ease-out md:hidden',
           mobileMenuOpen ? 'translate-x-0' : 'translate-x-full',
         )}
       >
@@ -207,10 +232,10 @@ export function Header({ title }: HeaderProps) {
             variant="ghost"
             size="sm"
             className="w-full justify-start gap-2.5 text-muted-foreground hover:text-foreground"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            onClick={() => setTheme(isDark ? 'light' : 'dark')}
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            {theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? 'الوضع الفاتح' : 'الوضع الداكن'}
           </Button>
           <Button
             variant="ghost"

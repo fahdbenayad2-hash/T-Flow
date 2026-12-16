@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { DEMO_MODE_SERVER } from '~/config'
 import type { InventorySetting } from '~/lib/product-inventory'
 import { getSupabaseAdminClient } from '~/utils/supabase-server'
 import { requireAdmin } from './auth'
@@ -13,6 +14,8 @@ interface InventoryConfig {
 
 export const getInventorySettings = createServerFn({ method: 'GET' }).handler(async () => {
   const userId = await requireAdmin()
+  // No database in local demo mode: start with an empty catalog.
+  if (DEMO_MODE_SERVER) return [] as InventorySetting[]
   const supabase = getSupabaseAdminClient()
   const storeId = await resolveDefaultStoreId(userId, supabase)
   const { data, error } = await supabase

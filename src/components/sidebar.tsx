@@ -15,7 +15,11 @@ import {
   CreditCard,
   Activity,
   Rocket,
+  Sun,
+  Moon,
 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useTheme } from 'next-themes'
 import { cn } from '~/lib/utils'
 import { useRole, getRoleLabel } from '~/hooks/useRole'
 import type { AppRole } from '~/lib/types'
@@ -119,6 +123,11 @@ export function Sidebar() {
   const navigate = useNavigate()
   const { roles, isAdmin } = useRole()
   const queryClient = useQueryClient()
+  const { resolvedTheme, setTheme } = useTheme()
+  // Theme is browser-only; keep the server and first client render identical.
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  const isDark = !mounted || resolvedTheme !== 'light'
 
   const handleLogout = async () => {
     try {
@@ -221,18 +230,30 @@ export function Sidebar() {
               {primaryRole ? getRoleLabel(primaryRole) : 'مستخدم'}
             </div>
           </div>
-          <span className="text-white/40 text-base">⌄</span>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={handleLogout}
-          className="w-full justify-center gap-2 text-white/60 hover:bg-primary/10 hover:text-primary"
-        >
-          <LogOut className="h-4 w-4" />
-          خروج
-        </Button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            className="justify-center gap-2 text-white/60 hover:bg-white/5 hover:text-white"
+            aria-label={isDark ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن'}
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? 'فاتح' : 'داكن'}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleLogout}
+            className="justify-center gap-2 text-white/60 hover:bg-primary/10 hover:text-primary"
+          >
+            <LogOut className="h-4 w-4" />
+            خروج
+          </Button>
+        </div>
       </div>
     </aside>
   )

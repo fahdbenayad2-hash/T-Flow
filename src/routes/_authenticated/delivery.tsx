@@ -606,8 +606,8 @@ function DeliveryPage() {
 
         <div className="dc-card overflow-hidden">
           <div className="p-4 md:p-5 border-b border-border/70">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
+            <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4">
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h3 className="text-[15px] font-extrabold">مركز تجهيز الشحنات</h3>
                   {selectedItems.length > 0 && (
